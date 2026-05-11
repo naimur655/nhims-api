@@ -1,0 +1,7 @@
+.env
+/tmp/
+/bin/
+*.exe
+docs/
+*.log
+.DS_Store
