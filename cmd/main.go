@@ -14,6 +14,7 @@ import (
 
 	"nhims/internal/auth"
 	"nhims/internal/middleware"
+	"nhims/pkg/redisstore"
 )
 
 func main() {
@@ -32,6 +33,11 @@ func main() {
 	}
 	log.Println("SQL Server connected")
 
+	if err := redisstore.Init(); err != nil {
+		log.Fatalf("Redis connection failed: %v", err)
+	}
+	log.Println("Redis connected")
+
 	app := fiber.New()
 	app.Use(recover.New())
 	app.Use(cors.New())
@@ -40,11 +46,9 @@ func main() {
 		return c.JSON(fiber.Map{"status": "ok", "nhims": "running"})
 	})
 
-	// Public routes — no JWT required
 	public := app.Group("/api/v1")
 	auth.RegisterRoutes(public, db)
 
-	// Protected routes — JWT required
 	_ = app.Group("/api/v1", middleware.Protected())
 
 	log.Println("NHIMS API → http://localhost:8080")

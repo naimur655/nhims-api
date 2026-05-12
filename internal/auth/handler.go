@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"os"
+	"strings"
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
-
 	"nhims/pkg/jwt"
 	"nhims/pkg/response"
 )
@@ -35,14 +38,20 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return response.BadRequest(c, "invalid request body")
 	}
-
 	user, err := h.svc.Login(req)
 	if err != nil {
 		return response.Unauthorized(c)
 	}
-
 	token, err := jwt.Generate(user.UserID, user.NhiID, user.Role)
 	if err != nil {
+		return response.InternalError(c, err)
+	}
+
+	expiry, err := time.ParseDuration(os.Getenv("JWT_EXPIRY"))
+	if err != nil {
+		expiry = 24 * time.Hour
+	}
+	if err := saveSession(user.UserID.String(), token, expiry); err != nil {
 		return response.InternalError(c, err)
 	}
 
@@ -55,10 +64,28 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	})
 }
 
-// RegisterRoutes wires auth routes
+// POST /api/v1/auth/logout
+func (h *Handler) Logout(c *fiber.Ctx) error {
+	authHeader := c.Get("Authorization")
+	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+		return response.Unauthorized(c)
+	}
+	tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+	claims, err := jwt.Parse(tokenStr)
+	if err != nil {
+		return response.Unauthorized(c)
+	}
+	if err := deleteSession(claims.UserID); err != nil {
+		return response.InternalError(c, err)
+	}
+	return response.Success(c, fiber.Map{"message": "logged out successfully"})
+}
+
+// RegisterRoutes wires all auth routes
 func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	h := NewHandler(db)
 	auth := api.Group("/auth")
 	auth.Post("/register", h.Register)
 	auth.Post("/login", h.Login)
+	auth.Post("/logout", h.Logout)
 }
