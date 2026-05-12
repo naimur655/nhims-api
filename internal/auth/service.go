@@ -216,3 +216,21 @@ func (s *Service) PhoneExists(phone string) bool {
 	s.db.Model(&models.User{}).Where("phone = ?", phone).Count(&count)
 	return count > 0
 }
+
+// ResetPassword updates the password for the user with the given phone
+func (s *Service) ResetPassword(phone, newPassword string) error {
+	hashed, err := password.Hash(newPassword)
+	if err != nil {
+		return errors.New("failed to process password")
+	}
+	result := s.db.Model(&models.User{}).
+		Where("phone = ?", phone).
+		Update("password_hash", hashed)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("user not found")
+	}
+	return nil
+}

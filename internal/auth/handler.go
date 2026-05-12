@@ -116,11 +116,7 @@ func (h *Handler) VerifyOTP(c *fiber.Ctx) error {
 	if !verifyOTP(req.Phone, req.OTP) {
 		return response.BadRequest(c, "invalid or expired OTP")
 	}
-
-	// Delete OTP so it can't be reused
 	_ = deleteOTP(req.Phone)
-
-	// Generate reset token valid for 15 minutes
 	resetToken, err := generateResetToken()
 	if err != nil {
 		return response.InternalError(c, err)
@@ -128,11 +124,40 @@ func (h *Handler) VerifyOTP(c *fiber.Ctx) error {
 	if err := saveResetToken(resetToken, req.Phone); err != nil {
 		return response.InternalError(c, err)
 	}
-
 	return response.Success(c, OTPVerifyResponse{
 		ResetToken: resetToken,
 		Message:    "OTP verified — use reset_token to reset your password",
 	})
+}
+
+// POST /api/v1/auth/password/reset
+func (h *Handler) ResetPassword(c *fiber.Ctx) error {
+	var req PasswordResetRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.ResetToken == "" || req.NewPassword == "" {
+		return response.BadRequest(c, "reset_token and new_password are required")
+	}
+	if len(req.NewPassword) < 8 {
+		return response.BadRequest(c, "password must be at least 8 characters")
+	}
+
+	// Get phone from reset token
+	phone, err := getPhoneFromResetToken(req.ResetToken)
+	if err != nil {
+		return response.BadRequest(c, "invalid or expired reset token")
+	}
+
+	// Reset password
+	if err := h.svc.ResetPassword(phone, req.NewPassword); err != nil {
+		return response.InternalError(c, err)
+	}
+
+	// Delete reset token so it can't be reused
+	_ = deleteResetToken(req.ResetToken)
+
+	return response.Success(c, fiber.Map{"message": "password reset successfully — please login"})
 }
 
 // RegisterRoutes wires all auth routes
@@ -144,4 +169,5 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/logout", h.Logout)
 	auth.Post("/otp/send", h.SendOTP)
 	auth.Post("/otp/verify", h.VerifyOTP)
+	auth.Post("/password/reset", h.ResetPassword)
 }

@@ -54,3 +54,9 @@ type OTPVerifyResponse struct {
 	ResetToken string `json:"reset_token"`
 	Message    string `json:"message"`
 }
+
+// PasswordResetRequest — reset password using reset token
+type PasswordResetRequest struct {
+	ResetToken  string `json:"reset_token"   validate:"required"`
+	NewPassword string `json:"new_password"  validate:"required,min=8"`
+}
