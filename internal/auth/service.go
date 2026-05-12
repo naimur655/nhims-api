@@ -1,0 +1,211 @@
+package auth
+
+import (
+	"errors"
+	"fmt"
+	"math/rand"
+	"regexp"
+	"strings"
+	"time"
+
+	"nhims/internal/models"
+	"nhims/pkg/password"
+
+	mssql "github.com/microsoft/go-mssqldb"
+	"gorm.io/gorm"
+)
+
+type Service struct {
+	db *gorm.DB
+}
+
+func NewService(db *gorm.DB) *Service {
+	return &Service{db: db}
+}
+
+func (s *Service) RegisterPatient(req RegisterRequest) (*RegisterResponse, error) {
+
+	// 1. Detect identity type
+	idCount := 0
+	idType := ""
+	if req.NidNumber != nil && *req.NidNumber != "" {
+		idCount++
+		idType = "nid"
+	}
+	if req.BirthCertNumber != nil && *req.BirthCertNumber != "" {
+		idCount++
+		idType = "birth_certificate"
+	}
+	if req.PassportNumber != nil && *req.PassportNumber != "" {
+		idCount++
+		idType = "passport"
+	}
+
+	if idCount == 0 {
+		return nil, errors.New("identity document required")
+	}
+	if idCount > 1 {
+		return nil, errors.New("provide only one identity document")
+	}
+
+	// 2. Validate format
+	if err := validateIdentityDoc(idType, req); err != nil {
+		return nil, err
+	}
+
+	// 3. Duplicate checks
+	var count int64
+	s.db.Model(&models.User{}).Where("phone = ?", req.Phone).Count(&count)
+	if count > 0 {
+		return nil, errors.New("phone number already registered")
+	}
+	if err := s.checkDuplicateID(idType, req); err != nil {
+		return nil, err
+	}
+
+	//4. Parse DOB
+	dob, err := time.Parse("2006-01-02", req.DateOfBirth)
+	if err != nil {
+		return nil, errors.New("invalid date_of_birth — use YYYY-MM-DD")
+	}
+
+	//  5. Hash password
+	hashedPwd, err := password.Hash(req.Password)
+	if err != nil {
+		return nil, errors.New("failed to process password")
+	}
+
+	//  6. Generate NHI-ID
+	nhiID := generateNHIID()
+
+	//  7. Nullable fields
+	var nidNum, bcNum, ppNum, emailStr *string
+	if req.NidNumber != nil && *req.NidNumber != "" {
+		nidNum = req.NidNumber
+	}
+	if req.BirthCertNumber != nil && *req.BirthCertNumber != "" {
+		bcNum = req.BirthCertNumber
+	}
+	if req.PassportNumber != nil && *req.PassportNumber != "" {
+		ppNum = req.PassportNumber
+	}
+	if req.Email != nil && *req.Email != "" {
+		emailStr = req.Email
+	}
+
+	// 8. INSERT
+	sqlDB, _ := s.db.DB()
+	_, err = sqlDB.Exec(`
+		INSERT INTO users (
+			nhi_id, full_name, date_of_birth, gender,
+			phone, email, password_hash,
+			role, status, mfa_enabled,
+			nid_number, birth_cert_number, passport_number, id_type,
+			created_at, updated_at
+		)
+		VALUES (
+			@p1, @p2, @p3, @p4,
+			@p5, @p6, @p7,
+			'patient', 'active', 0,
+			@p8, @p9, @p10, @p11,
+			GETDATE(), GETDATE()
+		)`,
+		nhiID, req.FullName, dob, req.Gender,
+		req.Phone, emailStr, hashedPwd,
+		nidNum, bcNum, ppNum, idType,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("registration failed: %v", err)
+	}
+
+	// 9. Fetch user_id using mssql.UniqueIdentifier — correct type for UNIQUEIDENTIFIER
+	var uid mssql.UniqueIdentifier
+	err = sqlDB.QueryRow(
+		"SELECT user_id FROM users WHERE nhi_id = @p1", nhiID,
+	).Scan(&uid)
+
+	userID := nhiID // fallback
+	if err == nil {
+		userID = uid.String()
+	}
+
+	return &RegisterResponse{
+		UserID:   userID,
+		NhiID:    nhiID,
+		FullName: req.FullName,
+		IdType:   idType,
+		Message:  "registration successful — welcome to NHIMS",
+	}, nil
+}
+
+// Login — all roles
+func (s *Service) Login(req LoginRequest) (*models.User, error) {
+	var user models.User
+	err := s.db.Where("phone = ? AND role = ? AND status = 'active'", req.Phone, req.Role).
+		First(&user).Error
+	if err != nil {
+		return nil, errors.New("invalid credentials or account not active")
+	}
+	if !password.Check(req.Password, user.PasswordHash) {
+		return nil, errors.New("invalid credentials")
+	}
+	return &user, nil
+}
+
+// Helpers
+
+func validateIdentityDoc(idType string, req RegisterRequest) error {
+	switch idType {
+	case "nid":
+		nid := strings.TrimSpace(*req.NidNumber)
+		matched, _ := regexp.MatchString(`^\d{10}$|^\d{17}$`, nid)
+		if !matched {
+			return errors.New("invalid NID — must be 10 or 17 digits")
+		}
+	case "birth_certificate":
+		bc := strings.TrimSpace(*req.BirthCertNumber)
+		matched, _ := regexp.MatchString(`^\d{17}$`, bc)
+		if !matched {
+			return errors.New("invalid birth certificate — must be 17 digits")
+		}
+	case "passport":
+		pp := strings.TrimSpace(*req.PassportNumber)
+		matched, _ := regexp.MatchString(`^[ABab]\d{7}$`, pp)
+		if !matched {
+			return errors.New("invalid passport — must start with A or B followed by 7 digits")
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkDuplicateID(idType string, req RegisterRequest) error {
+	var count int64
+	switch idType {
+	case "nid":
+		s.db.Model(&models.User{}).Where("nid_number = ?", *req.NidNumber).Count(&count)
+		if count > 0 {
+			return errors.New("NID already registered")
+		}
+	case "birth_certificate":
+		s.db.Model(&models.User{}).Where("birth_cert_number = ?", *req.BirthCertNumber).Count(&count)
+		if count > 0 {
+			return errors.New("birth certificate number already registered")
+		}
+	case "passport":
+		s.db.Model(&models.User{}).Where("passport_number = ?", *req.PassportNumber).Count(&count)
+		if count > 0 {
+			return errors.New("passport number already registered")
+		}
+	}
+	return nil
+}
+
+func generateNHIID() string {
+	const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789"
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	b := make([]byte, 10)
+	for i := range b {
+		b[i] = letters[r.Intn(len(letters))]
+	}
+	return fmt.Sprintf("NHI-BD-%s", string(b))
+}
