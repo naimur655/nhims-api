@@ -90,23 +90,49 @@ func (h *Handler) SendOTP(c *fiber.Ctx) error {
 	if req.Phone == "" {
 		return response.BadRequest(c, "phone is required")
 	}
-
-	// Check phone exists
 	if !h.svc.PhoneExists(req.Phone) {
 		return response.BadRequest(c, "phone number not registered")
 	}
-
 	otp := generateOTP()
 	if err := saveOTP(req.Phone, otp); err != nil {
 		return response.InternalError(c, err)
 	}
-
 	msg := fmt.Sprintf("Your NHIMS verification code is: %s. Valid for 5 minutes.", otp)
 	if err := notification.SendSMS(req.Phone, msg); err != nil {
 		return response.InternalError(c, err)
 	}
-
 	return response.Success(c, fiber.Map{"message": "OTP sent successfully"})
+}
+
+// POST /api/v1/auth/otp/verify
+func (h *Handler) VerifyOTP(c *fiber.Ctx) error {
+	var req OTPVerifyRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.Phone == "" || req.OTP == "" {
+		return response.BadRequest(c, "phone and otp are required")
+	}
+	if !verifyOTP(req.Phone, req.OTP) {
+		return response.BadRequest(c, "invalid or expired OTP")
+	}
+
+	// Delete OTP so it can't be reused
+	_ = deleteOTP(req.Phone)
+
+	// Generate reset token valid for 15 minutes
+	resetToken, err := generateResetToken()
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+	if err := saveResetToken(resetToken, req.Phone); err != nil {
+		return response.InternalError(c, err)
+	}
+
+	return response.Success(c, OTPVerifyResponse{
+		ResetToken: resetToken,
+		Message:    "OTP verified — use reset_token to reset your password",
+	})
 }
 
 // RegisterRoutes wires all auth routes
@@ -117,4 +143,5 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/login", h.Login)
 	auth.Post("/logout", h.Logout)
 	auth.Post("/otp/send", h.SendOTP)
+	auth.Post("/otp/verify", h.VerifyOTP)
 }

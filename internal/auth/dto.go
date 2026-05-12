@@ -48,3 +48,9 @@ type OTPVerifyRequest struct {
 	Phone string `json:"phone" validate:"required"`
 	OTP   string `json:"otp"   validate:"required,len=6"`
 }
+
+// OTPVerifyResponse — returned after successful OTP verification
+type OTPVerifyResponse struct {
+	ResetToken string `json:"reset_token"`
+	Message    string `json:"message"`
+}
