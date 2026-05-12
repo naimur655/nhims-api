@@ -3,16 +3,14 @@ package auth
 // RegisterRequest — patient self registration
 type RegisterRequest struct {
 	FullName        string  `json:"full_name"         validate:"required,min=2,max=200"`
-	DateOfBirth     string  `json:"date_of_birth"     validate:"required"`           // YYYY-MM-DD
+	DateOfBirth     string  `json:"date_of_birth"     validate:"required"`
 	Gender          string  `json:"gender"            validate:"required,oneof=male female other"`
 	Phone           string  `json:"phone"             validate:"required,min=11,max=15"`
 	Email           *string `json:"email"`
 	Password        string  `json:"password"          validate:"required,min=8"`
-
-	// Exactly one required for patient
-	NidNumber       *string `json:"nid_number"`        // 10 or 17 digits
-	BirthCertNumber *string `json:"birth_cert_number"` // 17 digits
-	PassportNumber  *string `json:"passport_number"`   // A/B + 7 digits
+	NidNumber       *string `json:"nid_number"`
+	BirthCertNumber *string `json:"birth_cert_number"`
+	PassportNumber  *string `json:"passport_number"`
 }
 
 // LoginRequest — all roles
@@ -38,4 +36,15 @@ type RegisterResponse struct {
 	FullName string `json:"full_name"`
 	IdType   string `json:"id_type"`
 	Message  string `json:"message"`
+}
+
+// OTPSendRequest — send OTP to phone
+type OTPSendRequest struct {
+	Phone string `json:"phone" validate:"required"`
+}
+
+// OTPVerifyRequest — verify OTP
+type OTPVerifyRequest struct {
+	Phone string `json:"phone" validate:"required"`
+	OTP   string `json:"otp"   validate:"required,len=6"`
 }

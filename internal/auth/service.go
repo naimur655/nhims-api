@@ -209,3 +209,10 @@ func generateNHIID() string {
 	}
 	return fmt.Sprintf("NHI-BD-%s", string(b))
 }
+
+// PhoneExists checks if a phone number is registered
+func (s *Service) PhoneExists(phone string) bool {
+	var count int64
+	s.db.Model(&models.User{}).Where("phone = ?", phone).Count(&count)
+	return count > 0
+}
