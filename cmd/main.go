@@ -13,12 +13,12 @@ import (
 	"gorm.io/gorm"
 
 	"nhims/internal/auth"
+	"nhims/internal/middleware"
 )
 
 func main() {
 	godotenv.Load()
 
-	// Connect to SQL Server
 	dsn := fmt.Sprintf("sqlserver://%s:%s@%s:%s?database=%s",
 		os.Getenv("DB_USER"),
 		os.Getenv("DB_PASSWORD"),
@@ -32,19 +32,20 @@ func main() {
 	}
 	log.Println("SQL Server connected")
 
-	// Fiber app
 	app := fiber.New()
 	app.Use(recover.New())
 	app.Use(cors.New())
 
-	// Health check
 	app.Get("/health", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok", "nhims": "running"})
 	})
 
-	// API v1
-	api := app.Group("/api/v1")
-	auth.RegisterRoutes(api, db)
+	// Public routes — no JWT required
+	public := app.Group("/api/v1")
+	auth.RegisterRoutes(public, db)
+
+	// Protected routes — JWT required
+	_ = app.Group("/api/v1", middleware.Protected())
 
 	log.Println("NHIMS API → http://localhost:8080")
 	log.Fatal(app.Listen(":" + os.Getenv("APP_PORT")))
