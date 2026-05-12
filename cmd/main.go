@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -41,6 +42,7 @@ func main() {
 	app := fiber.New()
 	app.Use(recover.New())
 	app.Use(cors.New())
+	app.Use(middleware.RateLimit(100, time.Minute))
 
 	app.Get("/health", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok", "nhims": "running"})
