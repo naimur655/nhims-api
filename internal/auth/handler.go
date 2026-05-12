@@ -3,6 +3,8 @@ package auth
 import (
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
+
+	"nhims/pkg/jwt"
 	"nhims/pkg/response"
 )
 
@@ -33,12 +35,24 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return response.BadRequest(c, "invalid request body")
 	}
-	_, err := h.svc.Login(req)
+
+	user, err := h.svc.Login(req)
 	if err != nil {
-		return c.Status(401).JSON(fiber.Map{"success": false, "error": err.Error()})
+		return response.Unauthorized(c)
 	}
-	// JWT will be added in AUTH-02
-	return response.Success(c, fiber.Map{"message": "login successful — JWT coming in AUTH-02"})
+
+	token, err := jwt.Generate(user.UserID, user.NhiID, user.Role)
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+
+	return response.Success(c, LoginResponse{
+		Token:    token,
+		UserID:   user.UserID.String(),
+		NhiID:    user.NhiID,
+		FullName: user.FullName,
+		Role:     user.Role,
+	})
 }
 
 // RegisterRoutes wires auth routes
@@ -46,5 +60,5 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	h := NewHandler(db)
 	auth := api.Group("/auth")
 	auth.Post("/register", h.Register)
-	auth.Post("/login",    h.Login)
+	auth.Post("/login", h.Login)
 }
