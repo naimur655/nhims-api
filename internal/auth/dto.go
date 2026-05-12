@@ -57,6 +57,18 @@ type OTPVerifyResponse struct {
 
 // PasswordResetRequest — reset password using reset token
 type PasswordResetRequest struct {
-	ResetToken  string `json:"reset_token"   validate:"required"`
-	NewPassword string `json:"new_password"  validate:"required,min=8"`
+	ResetToken  string `json:"reset_token"  validate:"required"`
+	NewPassword string `json:"new_password" validate:"required,min=8"`
+}
+
+// NHIRetrieveRequest — retrieve NHI-ID using reset token
+type NHIRetrieveRequest struct {
+	ResetToken string `json:"reset_token" validate:"required"`
+}
+
+// NHIRetrieveResponse — returned after successful NHI-ID retrieval
+type NHIRetrieveResponse struct {
+	NhiID    string `json:"nhi_id"`
+	FullName string `json:"full_name"`
+	Message  string `json:"message"`
 }

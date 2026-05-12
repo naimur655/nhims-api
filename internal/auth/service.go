@@ -234,3 +234,13 @@ func (s *Service) ResetPassword(phone, newPassword string) error {
 	}
 	return nil
 }
+
+// GetNHIByPhone returns NHI-ID and full name for a given phone
+func (s *Service) GetNHIByPhone(phone string) (string, string, error) {
+	var user models.User
+	err := s.db.Where("phone = ?", phone).First(&user).Error
+	if err != nil {
+		return "", "", errors.New("user not found")
+	}
+	return user.NhiID, user.FullName, nil
+}

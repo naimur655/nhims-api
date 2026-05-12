@@ -142,22 +142,40 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 	if len(req.NewPassword) < 8 {
 		return response.BadRequest(c, "password must be at least 8 characters")
 	}
-
-	// Get phone from reset token
 	phone, err := getPhoneFromResetToken(req.ResetToken)
 	if err != nil {
 		return response.BadRequest(c, "invalid or expired reset token")
 	}
-
-	// Reset password
 	if err := h.svc.ResetPassword(phone, req.NewPassword); err != nil {
 		return response.InternalError(c, err)
 	}
-
-	// Delete reset token so it can't be reused
 	_ = deleteResetToken(req.ResetToken)
-
 	return response.Success(c, fiber.Map{"message": "password reset successfully — please login"})
+}
+
+// POST /api/v1/auth/nhi/retrieve
+func (h *Handler) RetrieveNHI(c *fiber.Ctx) error {
+	var req NHIRetrieveRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.ResetToken == "" {
+		return response.BadRequest(c, "reset_token is required")
+	}
+	phone, err := getPhoneFromResetToken(req.ResetToken)
+	if err != nil {
+		return response.BadRequest(c, "invalid or expired reset token")
+	}
+	nhiID, fullName, err := h.svc.GetNHIByPhone(phone)
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+	_ = deleteResetToken(req.ResetToken)
+	return response.Success(c, NHIRetrieveResponse{
+		NhiID:    nhiID,
+		FullName: fullName,
+		Message:  "NHI-ID retrieved successfully",
+	})
 }
 
 // RegisterRoutes wires all auth routes
@@ -170,4 +188,5 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/otp/send", h.SendOTP)
 	auth.Post("/otp/verify", h.VerifyOTP)
 	auth.Post("/password/reset", h.ResetPassword)
+	auth.Post("/nhi/retrieve", h.RetrieveNHI)
 }
