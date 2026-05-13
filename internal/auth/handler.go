@@ -236,6 +236,7 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/password/reset", h.ResetPassword)
 	auth.Post("/nhi/retrieve", h.RetrieveNHI)
 	auth.Put("/password", middleware.Protected(), h.ChangePassword)
+	auth.Get("/me", middleware.Protected(), h.GetProfile)
 
 	// ── MFA routes ──────────────────────────────────────────
 	auth.Post("/mfa/setup", middleware.Protected(), h.SetupMFA)
@@ -301,4 +302,23 @@ func (h *Handler) DisableMFA(c *fiber.Ctx) error {
 		"", "", nhiID,
 		c.IP(), c.Get("User-Agent"))
 	return response.Success(c, fiber.Map{"message": "MFA disabled successfully"})
+}
+
+// GET /api/v1/auth/me
+func (h *Handler) GetProfile(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+
+	profile, err := h.svc.GetProfile(nhiID)
+	if err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+
+	audit.Log(h.svc.db, "", "PROFILE_VIEWED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
+
+	return response.Success(c, profile)
 }

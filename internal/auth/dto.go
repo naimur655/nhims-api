@@ -98,3 +98,19 @@ type MFALoginRequest struct {
 	Role     string `json:"role"     validate:"required"`
 	MFACode  string `json:"mfa_code"`
 }
+
+// ProfileResponse — returned for GET /auth/me
+type ProfileResponse struct {
+	UserID      string  `json:"user_id"`
+	NhiID       string  `json:"nhi_id"`
+	FullName    string  `json:"full_name"`
+	DateOfBirth string  `json:"date_of_birth"`
+	Gender      string  `json:"gender"`
+	Phone       string  `json:"phone"`
+	Email       *string `json:"email,omitempty"`
+	Role        string  `json:"role"`
+	Status      string  `json:"status"`
+	MfaEnabled  bool    `json:"mfa_enabled"`
+	IdType      *string `json:"id_type,omitempty"`
+	CreatedAt   string  `json:"created_at"`
+}

@@ -395,3 +395,41 @@ func (s *Service) ValidateMFACode(nhiID, code string) error {
 	}
 	return nil
 }
+
+// GetProfile — returns profile for any role using nhi_id
+func (s *Service) GetProfile(nhiID string) (*ProfileResponse, error) {
+	sqlDB, _ := s.db.DB()
+
+	var u models.User
+	row := sqlDB.QueryRow(`
+		SELECT 
+			nhi_id, full_name, date_of_birth, gender,
+			phone, email, role, status,
+			mfa_enabled, id_type, created_at
+		FROM users 
+		WHERE nhi_id = @p1 AND status = 'active'
+	`, nhiID)
+
+	err := row.Scan(
+		&u.NhiID, &u.FullName, &u.DateOfBirth, &u.Gender,
+		&u.Phone, &u.Email, &u.Role, &u.Status,
+		&u.MfaEnabled, &u.IdType, &u.CreatedAt,
+	)
+	if err != nil {
+		return nil, errors.New("user not found")
+	}
+
+	return &ProfileResponse{
+		NhiID:       u.NhiID,
+		FullName:    u.FullName,
+		DateOfBirth: u.DateOfBirth.Format("2006-01-02"),
+		Gender:      u.Gender,
+		Phone:       u.Phone,
+		Email:       u.Email,
+		Role:        u.Role,
+		Status:      u.Status,
+		MfaEnabled:  u.MfaEnabled,
+		IdType:      u.IdType,
+		CreatedAt:   u.CreatedAt.Format("2006-01-02 15:04:05"),
+	}, nil
+}
