@@ -222,4 +222,60 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/password/reset", h.ResetPassword)
 	auth.Post("/nhi/retrieve", h.RetrieveNHI)
 	auth.Put("/password", middleware.Protected(), h.ChangePassword)
+
+	// ── MFA routes ──────────────────────────────────────────
+	auth.Post("/mfa/setup", middleware.Protected(), h.SetupMFA)
+	auth.Post("/mfa/verify", middleware.Protected(), h.VerifyMFA)
+	auth.Delete("/mfa/disable", middleware.Protected(), h.DisableMFA)
+}
+
+// POST /api/v1/auth/mfa/setup
+func (h *Handler) SetupMFA(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	res, err := h.svc.SetupMFA(nhiID)
+	if err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+	return response.Success(c, res)
+}
+
+// POST /api/v1/auth/mfa/verify
+func (h *Handler) VerifyMFA(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	var req MFAVerifyRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.Code == "" {
+		return response.BadRequest(c, "code is required")
+	}
+	if err := h.svc.VerifyAndEnableMFA(nhiID, req.Code); err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+	return response.Success(c, fiber.Map{"message": "MFA enabled successfully"})
+}
+
+// DELETE /api/v1/auth/mfa/disable
+func (h *Handler) DisableMFA(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	var req MFAVerifyRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.Code == "" {
+		return response.BadRequest(c, "code is required")
+	}
+	if err := h.svc.DisableMFA(nhiID, req.Code); err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+	return response.Success(c, fiber.Map{"message": "MFA disabled successfully"})
 }

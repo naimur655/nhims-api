@@ -12,6 +12,7 @@ import (
 	"nhims/pkg/password"
 
 	mssql "github.com/microsoft/go-mssqldb"
+	"github.com/pquerna/otp/totp"
 	"gorm.io/gorm"
 )
 
@@ -275,4 +276,122 @@ func (s *Service) GetNHIByPhone(phone string) (string, string, error) {
 		return "", "", errors.New("user not found")
 	}
 	return user.NhiID, user.FullName, nil
+}
+
+// SetupMFA — generates TOTP secret for a user
+func (s *Service) SetupMFA(nhiID string) (*MFASetupResponse, error) {
+	// Check user exists
+	var user models.User
+	sqlDB, _ := s.db.DB()
+	row := sqlDB.QueryRow("SELECT nhi_id, full_name, mfa_enabled FROM users WHERE nhi_id = @p1", nhiID)
+	err := row.Scan(&user.NhiID, &user.FullName, &user.MfaEnabled)
+	if err != nil {
+		return nil, errors.New("user not found")
+	}
+
+	if user.MfaEnabled {
+		return nil, errors.New("MFA is already enabled for this account")
+	}
+
+	// Generate TOTP secret
+	key, err := totp.Generate(totp.GenerateOpts{
+		Issuer:      "NHIMS",
+		AccountName: user.NhiID,
+	})
+	if err != nil {
+		return nil, errors.New("failed to generate MFA secret")
+	}
+
+	// Save secret to DB (not enabled yet — enabled after verification)
+	_, err = sqlDB.Exec(
+		"UPDATE users SET mfa_secret = @p1, updated_at = GETDATE() WHERE nhi_id = @p2",
+		key.Secret(), nhiID,
+	)
+	if err != nil {
+		return nil, errors.New("failed to save MFA secret")
+	}
+
+	return &MFASetupResponse{
+		Secret:  key.Secret(),
+		QRCode:  key.URL(),
+		Message: "scan QR code with authenticator app then verify with POST /auth/mfa/verify",
+	}, nil
+}
+
+// VerifyAndEnableMFA — verifies TOTP code and enables MFA
+func (s *Service) VerifyAndEnableMFA(nhiID, code string) error {
+	sqlDB, _ := s.db.DB()
+
+	var secret string
+	var mfaEnabled bool
+	row := sqlDB.QueryRow(
+		"SELECT mfa_secret, mfa_enabled FROM users WHERE nhi_id = @p1", nhiID,
+	)
+	if err := row.Scan(&secret, &mfaEnabled); err != nil {
+		return errors.New("user not found")
+	}
+
+	if mfaEnabled {
+		return errors.New("MFA already enabled")
+	}
+	if secret == "" {
+		return errors.New("MFA not set up — call POST /auth/mfa/setup first")
+	}
+
+	// Validate TOTP code
+	if !totp.Validate(code, secret) {
+		return errors.New("invalid MFA code")
+	}
+
+	// Enable MFA
+	_, err := sqlDB.Exec(
+		"UPDATE users SET mfa_enabled = 1, updated_at = GETDATE() WHERE nhi_id = @p1", nhiID,
+	)
+	return err
+}
+
+// DisableMFA — disables MFA for a user
+func (s *Service) DisableMFA(nhiID, code string) error {
+	sqlDB, _ := s.db.DB()
+
+	var secret string
+	var mfaEnabled bool
+	row := sqlDB.QueryRow(
+		"SELECT mfa_secret, mfa_enabled FROM users WHERE nhi_id = @p1", nhiID,
+	)
+	if err := row.Scan(&secret, &mfaEnabled); err != nil {
+		return errors.New("user not found")
+	}
+
+	if !mfaEnabled {
+		return errors.New("MFA is not enabled")
+	}
+
+	// Validate TOTP code before disabling
+	if !totp.Validate(code, secret) {
+		return errors.New("invalid MFA code")
+	}
+
+	_, err := sqlDB.Exec(
+		"UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, updated_at = GETDATE() WHERE nhi_id = @p1", nhiID,
+	)
+	return err
+}
+
+// ValidateMFACode — used during login if MFA is enabled
+func (s *Service) ValidateMFACode(nhiID, code string) error {
+	sqlDB, _ := s.db.DB()
+
+	var secret string
+	row := sqlDB.QueryRow(
+		"SELECT mfa_secret FROM users WHERE nhi_id = @p1 AND mfa_enabled = 1", nhiID,
+	)
+	if err := row.Scan(&secret); err != nil {
+		return errors.New("MFA not enabled for this account")
+	}
+
+	if !totp.Validate(code, secret) {
+		return errors.New("invalid MFA code")
+	}
+	return nil
 }

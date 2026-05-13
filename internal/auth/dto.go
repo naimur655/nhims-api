@@ -78,3 +78,23 @@ type PasswordChangeRequest struct {
 	CurrentPassword string `json:"current_password" validate:"required"`
 	NewPassword     string `json:"new_password"     validate:"required,min=8"`
 }
+
+// MFASetupResponse — returned after MFA setup
+type MFASetupResponse struct {
+	Secret  string `json:"secret"`
+	QRCode  string `json:"qr_code_url"`
+	Message string `json:"message"`
+}
+
+// MFAVerifyRequest — verify TOTP code to enable MFA
+type MFAVerifyRequest struct {
+	Code string `json:"code" validate:"required,len=6"`
+}
+
+// MFALoginRequest — login with MFA code
+type MFALoginRequest struct {
+	Phone    string `json:"phone"    validate:"required"`
+	Password string `json:"password" validate:"required"`
+	Role     string `json:"role"     validate:"required"`
+	MFACode  string `json:"mfa_code"`
+}
