@@ -2,14 +2,14 @@ package auth
 
 import (
 	"fmt"
-	"os"
-	"strings"
-	"time"
-
 	"nhims/internal/middleware"
+	"nhims/pkg/audit"
 	"nhims/pkg/jwt"
 	"nhims/pkg/notification"
 	"nhims/pkg/response"
+	"os"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -33,6 +33,12 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+
+	// Log registration
+	audit.Log(h.svc.db, res.UserID, "PATIENT_REGISTERED", "users",
+		res.UserID, "", res.NhiID,
+		c.IP(), c.Get("User-Agent"))
+
 	return response.Created(c, res)
 }
 
@@ -44,6 +50,10 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	user, err := h.svc.Login(req)
 	if err != nil {
+		// Log failed login
+		audit.Log(h.svc.db, "", "LOGIN_FAILED", "users", "",
+			"", req.Phone,
+			c.IP(), c.Get("User-Agent"))
 		return response.Unauthorized(c)
 	}
 	token, err := jwt.Generate(user.UserID, user.NhiID, user.Role)
@@ -57,6 +67,12 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err := saveSession(user.UserID.String(), token, expiry); err != nil {
 		return response.InternalError(c, err)
 	}
+
+	// Log successful login
+	audit.Log(h.svc.db, user.UserID.String(), "LOGIN_SUCCESS", "users",
+		user.UserID.String(), "", user.Role,
+		c.IP(), c.Get("User-Agent"))
+
 	return response.Success(c, LoginResponse{
 		Token:    token,
 		UserID:   user.UserID.String(),
@@ -193,20 +209,18 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	if len(req.NewPassword) < 8 {
 		return response.BadRequest(c, "new password must be at least 8 characters")
 	}
-
-	// Use nhi_id — no UUID byte-order issue
 	nhiID, ok := c.Locals("nhi_id").(string)
 	if !ok || nhiID == "" {
 		return response.Unauthorized(c)
 	}
-
 	if err := h.svc.ChangePassword(nhiID, req.CurrentPassword, req.NewPassword); err != nil {
 		return response.BadRequest(c, err.Error())
 	}
-
 	userID, _ := c.Locals("user_id").(string)
 	_ = deleteSession(userID)
-
+	audit.Log(h.svc.db, userID, "PASSWORD_CHANGED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
 	return response.Success(c, fiber.Map{"message": "password changed successfully — please log in again"})
 }
 
@@ -239,6 +253,9 @@ func (h *Handler) SetupMFA(c *fiber.Ctx) error {
 	if err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+	audit.Log(h.svc.db, "", "MFA_SETUP_INITIATED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
 	return response.Success(c, res)
 }
 
@@ -258,6 +275,9 @@ func (h *Handler) VerifyMFA(c *fiber.Ctx) error {
 	if err := h.svc.VerifyAndEnableMFA(nhiID, req.Code); err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+	audit.Log(h.svc.db, "", "MFA_ENABLED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
 	return response.Success(c, fiber.Map{"message": "MFA enabled successfully"})
 }
 
@@ -277,5 +297,8 @@ func (h *Handler) DisableMFA(c *fiber.Ctx) error {
 	if err := h.svc.DisableMFA(nhiID, req.Code); err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+	audit.Log(h.svc.db, "", "MFA_DISABLED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
 	return response.Success(c, fiber.Map{"message": "MFA disabled successfully"})
 }
