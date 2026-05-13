@@ -239,6 +239,7 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Get("/me", middleware.Protected(), h.GetProfile)
 
 	// ── MFA routes ──────────────────────────────────────────
+	auth.Post("/refresh", middleware.Protected(), h.RefreshToken)
 	auth.Post("/mfa/setup", middleware.Protected(), h.SetupMFA)
 	auth.Post("/mfa/verify", middleware.Protected(), h.VerifyMFA)
 	auth.Delete("/mfa/disable", middleware.Protected(), h.DisableMFA)
@@ -321,4 +322,37 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 		c.IP(), c.Get("User-Agent"))
 
 	return response.Success(c, profile)
+}
+
+// POST /api/v1/auth/refresh
+func (h *Handler) RefreshToken(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	role, _ := c.Locals("role").(string)
+	userID, _ := c.Locals("user_id").(string)
+
+	token, err := h.svc.RefreshToken(nhiID, role)
+	if err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+
+	expiry, err := time.ParseDuration(os.Getenv("JWT_EXPIRY"))
+	if err != nil {
+		expiry = 24 * time.Hour
+	}
+	_ = deleteSession(userID)
+	if err := saveSession(userID, token, expiry); err != nil {
+		return response.InternalError(c, err)
+	}
+
+	audit.Log(h.svc.db, userID, "TOKEN_REFRESHED", "users",
+		"", "", nhiID,
+		c.IP(), c.Get("User-Agent"))
+
+	return response.Success(c, RefreshResponse{
+		Token:   token,
+		Message: "token refreshed successfully",
+	})
 }

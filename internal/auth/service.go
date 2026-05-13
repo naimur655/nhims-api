@@ -10,6 +10,8 @@ import (
 
 	"nhims/internal/models"
 	"nhims/pkg/password"
+	"github.com/google/uuid"
+	jwtpkg "nhims/pkg/jwt"
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/pquerna/otp/totp"
@@ -432,4 +434,28 @@ func (s *Service) GetProfile(nhiID string) (*ProfileResponse, error) {
 		IdType:      u.IdType,
 		CreatedAt:   u.CreatedAt.Format("2006-01-02 15:04:05"),
 	}, nil
+}
+
+// RefreshToken — generates a new JWT token for the user
+func (s *Service) RefreshToken(nhiID, role string) (string, error) {
+	sqlDB, _ := s.db.DB()
+
+	var status string
+	var uid mssql.UniqueIdentifier
+	row := sqlDB.QueryRow(`
+		SELECT user_id, status FROM users 
+		WHERE nhi_id = @p1
+	`, nhiID)
+	if err := row.Scan(&uid, &status); err != nil {
+		return "", errors.New("user not found")
+	}
+	if status != "active" {
+		return "", errors.New("account is not active")
+	}
+
+	token, err := jwtpkg.Generate(uuid.UUID(uid), nhiID, role)
+	if err != nil {
+		return "", errors.New("failed to generate token")
+	}
+	return token, nil
 }

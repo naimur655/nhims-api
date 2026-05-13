@@ -114,3 +114,9 @@ type ProfileResponse struct {
 	IdType      *string `json:"id_type,omitempty"`
 	CreatedAt   string  `json:"created_at"`
 }
+
+// RefreshResponse — returned after token refresh
+type RefreshResponse struct {
+	Token   string `json:"token"`
+	Message string `json:"message"`
+}
