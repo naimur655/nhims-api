@@ -3,7 +3,13 @@ package main
 import (
 	"fmt"
 	"log"
+	"log/slog"
+	"nhims/internal/auth"
+	"nhims/internal/middleware"
+	"nhims/pkg/redisstore"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -12,14 +18,14 @@ import (
 	"github.com/joho/godotenv"
 	"gorm.io/driver/sqlserver"
 	"gorm.io/gorm"
-
-	"nhims/internal/auth"
-	"nhims/internal/middleware"
-	"nhims/pkg/redisstore"
 )
 
 func main() {
 	godotenv.Load()
+	// ── Structured JSON Logging
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+	// ── Database Connection
 
 	dsn := fmt.Sprintf("sqlserver://%s:%s@%s:%s?database=%s",
 		os.Getenv("DB_USER"),
@@ -28,16 +34,49 @@ func main() {
 		os.Getenv("DB_PORT"),
 		os.Getenv("DB_NAME"),
 	)
+
 	db, err := gorm.Open(sqlserver.Open(dsn), &gorm.Config{})
 	if err != nil {
-		log.Fatalf("DB connection failed: %v", err)
+
+		slog.Error("DB connection failed", slog.String("error", err.Error()))
+
+		log.Fatal(err)
+
 	}
-	log.Println("SQL Server connected")
+
+	// ── Connection Pool
+
+	sqlDB, err := db.DB()
+
+	if err != nil {
+
+		slog.Error("Failed to get sqlDB", slog.String("error", err.Error()))
+
+		log.Fatal(err)
+
+	}
+
+	sqlDB.SetMaxIdleConns(10)
+
+	sqlDB.SetMaxOpenConns(100)
+
+	sqlDB.SetConnMaxLifetime(time.Hour)
+
+	slog.Info("SQL Server connected with connection pool")
+
+	// ── Redis
 
 	if err := redisstore.Init(); err != nil {
-		log.Fatalf("Redis connection failed: %v", err)
+
+		slog.Error("Redis connection failed", slog.String("error", err.Error()))
+
+		log.Fatal(err)
+
 	}
-	log.Println("Redis connected")
+
+	slog.Info("Redis connected")
+
+	// ── Fiber App
 
 	app := fiber.New()
 	app.Use(recover.New())
@@ -51,8 +90,30 @@ func main() {
 	public := app.Group("/api/v1")
 	auth.RegisterRoutes(public, db)
 
-	_ = app.Group("/api/v1", middleware.Protected())
+	// ── Graceful Shutdown
 
-	log.Println("NHIMS API → http://localhost:8080")
-	log.Fatal(app.Listen(":" + os.Getenv("APP_PORT")))
+	go func() {
+
+		slog.Info("NHIMS API running", slog.String("url", "http://localhost:"+os.Getenv("APP_PORT")))
+
+		if err := app.Listen(":" + os.Getenv("APP_PORT")); err != nil {
+
+			slog.Error("Server error", slog.String("error", err.Error()))
+
+		}
+
+	}()
+
+	quit := make(chan os.Signal, 1)
+
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+
+	<-quit
+
+	slog.Info("Gracefully shutting down...")
+
+	_ = app.Shutdown()
+
+	slog.Info("Server stopped")
+
 }

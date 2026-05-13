@@ -235,6 +235,38 @@ func (s *Service) ResetPassword(phone, newPassword string) error {
 	return nil
 }
 
+func (s *Service) ChangePassword(nhiID, currentPassword, newPassword string) error {
+	var user models.User
+
+	// Look up by nhi_id — no UUID byte-order issue
+	sqlDB, _ := s.db.DB()
+	row := sqlDB.QueryRow("SELECT user_id, nhi_id, full_name, password_hash, role, status FROM users WHERE nhi_id = @p1", nhiID)
+
+	var userIDBytes mssql.UniqueIdentifier
+	err := row.Scan(&userIDBytes, &user.NhiID, &user.FullName, &user.PasswordHash, &user.Role, &user.Status)
+	if err != nil {
+		return errors.New("user not found")
+	}
+
+	if !password.Check(currentPassword, user.PasswordHash) {
+		return errors.New("current password is incorrect")
+	}
+	if currentPassword == newPassword {
+		return errors.New("new password must differ from current password")
+	}
+
+	hashed, err := password.Hash(newPassword)
+	if err != nil {
+		return errors.New("failed to process password")
+	}
+
+	_, err = sqlDB.Exec(
+		"UPDATE users SET password_hash = @p1, updated_at = GETDATE() WHERE nhi_id = @p2",
+		hashed, nhiID,
+	)
+	return err
+}
+
 // GetNHIByPhone returns NHI-ID and full name for a given phone
 func (s *Service) GetNHIByPhone(phone string) (string, string, error) {
 	var user models.User

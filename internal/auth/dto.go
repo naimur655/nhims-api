@@ -55,7 +55,7 @@ type OTPVerifyResponse struct {
 	Message    string `json:"message"`
 }
 
-// PasswordResetRequest — reset password using reset token
+// PasswordResetRequest — reset password using reset token (unauthenticated flow)
 type PasswordResetRequest struct {
 	ResetToken  string `json:"reset_token"  validate:"required"`
 	NewPassword string `json:"new_password" validate:"required,min=8"`
@@ -71,4 +71,10 @@ type NHIRetrieveResponse struct {
 	NhiID    string `json:"nhi_id"`
 	FullName string `json:"full_name"`
 	Message  string `json:"message"`
+}
+
+// PasswordChangeRequest — change password for an authenticated user
+type PasswordChangeRequest struct {
+	CurrentPassword string `json:"current_password" validate:"required"`
+	NewPassword     string `json:"new_password"     validate:"required,min=8"`
 }

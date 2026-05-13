@@ -6,11 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
-	"gorm.io/gorm"
+	"nhims/internal/middleware"
 	"nhims/pkg/jwt"
 	"nhims/pkg/notification"
 	"nhims/pkg/response"
+
+	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 type Handler struct {
@@ -178,6 +180,36 @@ func (h *Handler) RetrieveNHI(c *fiber.Ctx) error {
 	})
 }
 
+// PUT /api/v1/auth/password  (requires Protected middleware)
+// PUT /api/v1/auth/password  (requires Protected middleware)
+func (h *Handler) ChangePassword(c *fiber.Ctx) error {
+	var req PasswordChangeRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.CurrentPassword == "" || req.NewPassword == "" {
+		return response.BadRequest(c, "current_password and new_password are required")
+	}
+	if len(req.NewPassword) < 8 {
+		return response.BadRequest(c, "new password must be at least 8 characters")
+	}
+
+	// Use nhi_id — no UUID byte-order issue
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+
+	if err := h.svc.ChangePassword(nhiID, req.CurrentPassword, req.NewPassword); err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+
+	userID, _ := c.Locals("user_id").(string)
+	_ = deleteSession(userID)
+
+	return response.Success(c, fiber.Map{"message": "password changed successfully — please log in again"})
+}
+
 // RegisterRoutes wires all auth routes
 func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	h := NewHandler(db)
@@ -189,4 +221,5 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/otp/verify", h.VerifyOTP)
 	auth.Post("/password/reset", h.ResetPassword)
 	auth.Post("/nhi/retrieve", h.RetrieveNHI)
+	auth.Put("/password", middleware.Protected(), h.ChangePassword)
 }
