@@ -29,6 +29,8 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	patient.Put("/profile", h.UpdateProfile)
 	// PAT-04
 	patient.Get("/medical-history", h.GetMedicalHistory)
+	// PAT-05
+	patient.Get("/physicians/search", h.SearchPhysicians)
 }
 
 // GET /api/v1/patient/profile
@@ -81,6 +83,20 @@ func (h *Handler) GetMedicalHistory(c *fiber.Ctx) error {
 	limit, _ := strconv.Atoi(c.Query("limit", "10"))
 
 	result, err := h.svc.GetMedicalHistory(nhiID, page, limit)
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+	return response.Success(c, result)
+}
+
+// GET /api/v1/patient/physicians/search?specialization=cardiology&division=Dhaka&page=1&limit=10
+func (h *Handler) SearchPhysicians(c *fiber.Ctx) error {
+	specialization := c.Query("specialization")
+	division := c.Query("division")
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+
+	result, err := h.svc.SearchPhysicians(specialization, division, page, limit)
 	if err != nil {
 		return response.InternalError(c, err)
 	}

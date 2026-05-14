@@ -251,3 +251,105 @@ func (s *Service) GetMedicalHistory(nhiID string, page, limit int) (*PaginatedHi
 		TotalPages: totalPages,
 	}, nil
 }
+
+// SearchPhysicians searches physician_profiles filtered by specialization and/or division.
+func (s *Service) SearchPhysicians(specialization, division string, page, limit int) (*PhysicianSearchResponse, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 10
+	}
+	offset := (page - 1) * limit
+
+	sqlDB, _ := s.db.DB()
+
+	// Build dynamic WHERE clause
+	where := "WHERE pp.is_available = 1"
+	args := []interface{}{}
+	paramIdx := 1
+
+	if specialization != "" {
+		where += fmt.Sprintf(" AND pp.specialization LIKE @p%d", paramIdx)
+		args = append(args, "%"+specialization+"%")
+		paramIdx++
+	}
+	if division != "" {
+		where += fmt.Sprintf(" AND h.division LIKE @p%d", paramIdx)
+		args = append(args, "%"+division+"%")
+		paramIdx++
+	}
+
+	// Total count
+	countSQL := fmt.Sprintf(`
+		SELECT COUNT(1)
+		FROM physician_profiles pp
+		LEFT JOIN hospitals h ON h.hospital_id = pp.hospital_affiliation
+		%s
+	`, where)
+	var total int
+	if err := sqlDB.QueryRow(countSQL, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+
+	// Fetch page
+	querySQL := fmt.Sprintf(`
+		SELECT
+			pp.physician_id, u.nhi_id, u.full_name,
+			pp.specialization, pp.sub_specialization, pp.qualifications,
+			pp.years_experience, pp.consultation_fee, pp.is_available,
+			h.name AS hospital_name, h.division,
+			pp.languages_spoken
+		FROM physician_profiles pp
+		JOIN users u ON u.user_id = pp.user_id
+		LEFT JOIN hospitals h ON h.hospital_id = pp.hospital_affiliation
+		%s
+		ORDER BY pp.years_experience DESC
+		OFFSET %d ROWS FETCH NEXT %d ROWS ONLY
+	`, where, offset, limit)
+
+	rows, err := sqlDB.Query(querySQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []PhysicianSearchResult
+	for rows.Next() {
+		var r PhysicianSearchResult
+		var physicianIDBytes [16]byte
+		var isAvailable bool
+
+		if err := rows.Scan(
+			&physicianIDBytes, &r.NhiID, &r.FullName,
+			&r.Specialization, &r.SubSpecialization, &r.Qualifications,
+			&r.YearsExperience, &r.ConsultationFee, &isAvailable,
+			&r.HospitalName, &r.Division,
+			&r.LanguagesSpoken,
+		); err != nil {
+			return nil, err
+		}
+		r.IsAvailable = isAvailable
+		r.PhysicianID = fmt.Sprintf("%x-%x-%x-%x-%x",
+			physicianIDBytes[0:4], physicianIDBytes[4:6],
+			physicianIDBytes[6:8], physicianIDBytes[8:10],
+			physicianIDBytes[10:16])
+		items = append(items, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	totalPages := int(math.Ceil(float64(total) / float64(limit)))
+	if len(items) == 0 {
+		items = []PhysicianSearchResult{}
+	}
+
+	return &PhysicianSearchResponse{
+		Data:       items,
+		Page:       page,
+		Limit:      limit,
+		TotalCount: total,
+		TotalPages: totalPages,
+	}, nil
+}
