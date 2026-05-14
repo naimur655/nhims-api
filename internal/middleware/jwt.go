@@ -24,8 +24,8 @@ func Protected() fiber.Handler {
 			return response.Unauthorized(c)
 		}
 
-		// Validate session exists in Redis
-		key := fmt.Sprintf("session:%s", claims.UserID)
+		// Validate session exists in Redis (keyed by nhi_id — stable, no UUID byte-order issues)
+		key := fmt.Sprintf("session:%s", claims.NhiID)
 		stored, err := redisstore.Client.Get(context.Background(), key).Result()
 		if err != nil || stored != tokenStr {
 			return response.Unauthorized(c)

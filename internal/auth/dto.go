@@ -120,3 +120,18 @@ type RefreshResponse struct {
 	Token   string `json:"token"`
 	Message string `json:"message"`
 }
+
+// AccountStatusResponse — returns the account status info
+type AccountStatusResponse struct {
+	NhiID     string `json:"nhi_id"`
+	FullName  string `json:"full_name"`
+	Role      string `json:"role"`
+	Status    string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// AccountStatusUpdateRequest — payload to update account status
+type AccountStatusUpdateRequest struct {
+	NhiID  string `json:"nhi_id" validate:"required"`
+	Status string `json:"status" validate:"required,oneof=active suspended inactive"`
+}

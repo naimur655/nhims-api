@@ -60,22 +60,32 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err != nil {
 		return response.InternalError(c, err)
 	}
+	// Parse the token to get the canonical user_id that was embedded in the
+	// JWT claims (RFC 4122 byte order from uuid.UUID.String()), so the Redis
+	// session key always matches what the middleware looks up via claims.UserID.
+	claims, err := jwt.Parse(token)
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+	canonicalUserID := claims.UserID
+
 	expiry, err := time.ParseDuration(os.Getenv("JWT_EXPIRY"))
 	if err != nil {
 		expiry = 24 * time.Hour
 	}
-	if err := saveSession(user.UserID.String(), token, expiry); err != nil {
+	// Session key is nhi_id — a stable plain string with no UUID byte-order ambiguity.
+	if err := saveSession(user.NhiID, token, expiry); err != nil {
 		return response.InternalError(c, err)
 	}
 
 	// Log successful login
-	audit.Log(h.svc.db, user.UserID.String(), "LOGIN_SUCCESS", "users",
-		user.UserID.String(), "", user.Role,
+	audit.Log(h.svc.db, canonicalUserID, "LOGIN_SUCCESS", "users",
+		canonicalUserID, "", user.Role,
 		c.IP(), c.Get("User-Agent"))
 
 	return response.Success(c, LoginResponse{
 		Token:    token,
-		UserID:   user.UserID.String(),
+		UserID:   canonicalUserID,
 		NhiID:    user.NhiID,
 		FullName: user.FullName,
 		Role:     user.Role,
@@ -93,7 +103,7 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Unauthorized(c)
 	}
-	if err := deleteSession(claims.UserID); err != nil {
+	if err := deleteSession(claims.NhiID); err != nil {
 		return response.InternalError(c, err)
 	}
 	return response.Success(c, fiber.Map{"message": "logged out successfully"})
@@ -237,9 +247,11 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	auth.Post("/nhi/retrieve", h.RetrieveNHI)
 	auth.Put("/password", middleware.Protected(), h.ChangePassword)
 	auth.Get("/me", middleware.Protected(), h.GetProfile)
-
-	// ── MFA routes ──────────────────────────────────────────
 	auth.Post("/refresh", middleware.Protected(), h.RefreshToken)
+
+	auth.Get("/status", middleware.Protected(), h.GetAccountStatus)
+	auth.Put("/status", middleware.Protected(), middleware.RequireRole("ministry", "hospital_admin"), h.UpdateAccountStatus)
+	// ── MFA routes ──────────────────────────────────────────
 	auth.Post("/mfa/setup", middleware.Protected(), h.SetupMFA)
 	auth.Post("/mfa/verify", middleware.Protected(), h.VerifyMFA)
 	auth.Delete("/mfa/disable", middleware.Protected(), h.DisableMFA)
@@ -338,12 +350,14 @@ func (h *Handler) RefreshToken(c *fiber.Ctx) error {
 		return response.BadRequest(c, err.Error())
 	}
 
+	// Save new session, delete old
 	expiry, err := time.ParseDuration(os.Getenv("JWT_EXPIRY"))
 	if err != nil {
 		expiry = 24 * time.Hour
 	}
-	_ = deleteSession(userID)
-	if err := saveSession(userID, token, expiry); err != nil {
+	// Session keyed by nhi_id — consistent plain string, no UUID byte-order issues.
+	_ = deleteSession(nhiID)
+	if err := saveSession(nhiID, token, expiry); err != nil {
 		return response.InternalError(c, err)
 	}
 
@@ -354,5 +368,47 @@ func (h *Handler) RefreshToken(c *fiber.Ctx) error {
 	return response.Success(c, RefreshResponse{
 		Token:   token,
 		Message: "token refreshed successfully",
+	})
+}
+
+// GET /api/v1/auth/status — own account status
+func (h *Handler) GetAccountStatus(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	res, err := h.svc.GetAccountStatus(nhiID)
+	if err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+	return response.Success(c, res)
+}
+
+// PUT /api/v1/auth/status — ministry/admin update any user status
+func (h *Handler) UpdateAccountStatus(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+	var req AccountStatusUpdateRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.BadRequest(c, "invalid request body")
+	}
+	if req.NhiID == "" || req.Status == "" {
+		return response.BadRequest(c, "nhi_id and status are required")
+	}
+	if req.Status != "active" && req.Status != "suspended" && req.Status != "deactivated" {
+		return response.BadRequest(c, "status must be active, suspended or deactivated")
+	}
+	if err := h.svc.UpdateAccountStatus(req, nhiID); err != nil {
+		return response.BadRequest(c, err.Error())
+	}
+
+	audit.Log(h.svc.db, nhiID, "ACCOUNT_STATUS_UPDATED", "users",
+		"", "", req.NhiID+" → "+req.Status,
+		c.IP(), c.Get("User-Agent"))
+
+	return response.Success(c, fiber.Map{
+		"message": "account status updated to " + req.Status,
 	})
 }
