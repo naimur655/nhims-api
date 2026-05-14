@@ -64,3 +64,28 @@ type PaginatedHistoryResponse struct {
 	TotalCount int                  `json:"total_count"`
 	TotalPages int                  `json:"total_pages"`
 }
+
+// PhysicianSearchResult — one physician in search results
+type PhysicianSearchResult struct {
+	PhysicianID       string   `json:"physician_id"`
+	NhiID             string   `json:"nhi_id"`
+	FullName          string   `json:"full_name"`
+	Specialization    string   `json:"specialization"`
+	SubSpecialization *string  `json:"sub_specialization,omitempty"`
+	Qualifications    *string  `json:"qualifications,omitempty"`
+	YearsExperience   int      `json:"years_experience"`
+	ConsultationFee   *float64 `json:"consultation_fee,omitempty"`
+	IsAvailable       bool     `json:"is_available"`
+	HospitalName      *string  `json:"hospital_name,omitempty"`
+	Division          *string  `json:"division,omitempty"`
+	LanguagesSpoken   *string  `json:"languages_spoken,omitempty"`
+}
+
+// PhysicianSearchResponse — paginated physician search results
+type PhysicianSearchResponse struct {
+	Data       []PhysicianSearchResult `json:"data"`
+	Page       int                     `json:"page"`
+	Limit      int                     `json:"limit"`
+	TotalCount int                     `json:"total_count"`
+	TotalPages int                     `json:"total_pages"`
+}
