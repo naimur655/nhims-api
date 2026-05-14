@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"nhims/internal/auth"
 	"nhims/internal/middleware"
+	"nhims/internal/patient"
 	"nhims/pkg/redisstore"
 	"os"
 	"os/signal"
@@ -89,6 +90,7 @@ func main() {
 
 	public := app.Group("/api/v1")
 	auth.RegisterRoutes(public, db)
+	patient.RegisterRoutes(public, db)
 
 	// ── Graceful Shutdown
 
