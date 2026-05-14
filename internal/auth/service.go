@@ -4,15 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	jwtpkg "nhims/pkg/jwt"
 	"regexp"
 	"strings"
 	"time"
 
 	"nhims/internal/models"
 	"nhims/pkg/password"
-	"github.com/google/uuid"
-	jwtpkg "nhims/pkg/jwt"
 
+	"github.com/google/uuid"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/pquerna/otp/totp"
 	"gorm.io/gorm"
@@ -440,6 +440,7 @@ func (s *Service) GetProfile(nhiID string) (*ProfileResponse, error) {
 func (s *Service) RefreshToken(nhiID, role string) (string, error) {
 	sqlDB, _ := s.db.DB()
 
+	// Verify user still active
 	var status string
 	var uid mssql.UniqueIdentifier
 	row := sqlDB.QueryRow(`
@@ -453,9 +454,59 @@ func (s *Service) RefreshToken(nhiID, role string) (string, error) {
 		return "", errors.New("account is not active")
 	}
 
-	token, err := jwtpkg.Generate(uuid.UUID(uid), nhiID, role)
+	// Generate new token.
+	// Copy bytes directly from mssql.UniqueIdentifier into uuid.UUID — this
+	// preserves the MSSQL mixed-endian byte order, which is exactly what GORM
+	// produces when it scans user.UserID. Using uid.String()+uuid.Parse() would
+	// swap bytes to RFC 4122 order and produce a different UUID string, breaking
+	// the Redis session key match between login and refresh.
+	var uuidVal uuid.UUID
+	copy(uuidVal[:], uid[:])
+	token, err := jwtpkg.Generate(uuidVal, nhiID, role)
 	if err != nil {
 		return "", errors.New("failed to generate token")
 	}
 	return token, nil
+}
+
+// GetAccountStatus — returns the caller's own account status.
+func (s *Service) GetAccountStatus(nhiID string) (*AccountStatusResponse, error) {
+	sqlDB, _ := s.db.DB()
+
+	var res AccountStatusResponse
+	row := sqlDB.QueryRow(`
+		SELECT nhi_id, full_name, role, status, updated_at
+		FROM users
+		WHERE nhi_id = @p1
+	`, nhiID)
+	var updatedAt time.Time
+	if err := row.Scan(&res.NhiID, &res.FullName, &res.Role, &res.Status, &updatedAt); err != nil {
+		return nil, errors.New("user not found")
+	}
+	res.UpdatedAt = updatedAt.Format("2006-01-02 15:04:05")
+	return &res, nil
+}
+
+// UpdateAccountStatus — ministry/admin sets any user's status.
+// requesterNhiID is the caller (used for self-update guard).
+func (s *Service) UpdateAccountStatus(req AccountStatusUpdateRequest, requesterNhiID string) error {
+	if req.NhiID == requesterNhiID {
+		return errors.New("cannot change your own account status")
+	}
+
+	sqlDB, _ := s.db.DB()
+
+	// Verify target user exists
+	var count int64
+	s.db.Model(&models.User{}).Where("nhi_id = ?", req.NhiID).Count(&count)
+	if count == 0 {
+		return errors.New("target user not found")
+	}
+
+	_, err := sqlDB.Exec(`
+		UPDATE users
+		SET status = @p1, updated_at = GETDATE()
+		WHERE nhi_id = @p2
+	`, req.Status, req.NhiID)
+	return err
 }
