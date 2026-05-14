@@ -8,27 +8,25 @@ import (
 
 // PatientProfile holds extended health information for a patient user.
 // It has a 1-to-1 relationship with users (user_id FK).
+// Column names match the existing patient_profiles table in SQL Server.
 type PatientProfile struct {
-	ProfileID       uuid.UUID  `gorm:"type:uniqueidentifier;column:profile_id;primaryKey;default:newid()" json:"profile_id"`
-	UserID          uuid.UUID  `gorm:"type:uniqueidentifier;column:user_id;not null;uniqueIndex" json:"user_id"`
-	NhiID           string     `gorm:"column:nhi_id;not null" json:"nhi_id"`
-	BloodGroup      *string    `gorm:"column:blood_group;size:5" json:"blood_group,omitempty"`
-	Height          *float64   `gorm:"column:height" json:"height,omitempty"`          // cm
-	Weight          *float64   `gorm:"column:weight" json:"weight,omitempty"`          // kg
-	Occupation      *string    `gorm:"column:occupation;size:100" json:"occupation,omitempty"`
-	MaritalStatus   *string    `gorm:"column:marital_status;size:20" json:"marital_status,omitempty"`
-	EmergencyName   *string    `gorm:"column:emergency_contact_name;size:200" json:"emergency_contact_name,omitempty"`
-	EmergencyPhone  *string    `gorm:"column:emergency_contact_phone;size:20" json:"emergency_contact_phone,omitempty"`
-	EmergencyRel    *string    `gorm:"column:emergency_contact_relation;size:50" json:"emergency_contact_relation,omitempty"`
-	Division        *string    `gorm:"column:division;size:50" json:"division,omitempty"`
-	District        *string    `gorm:"column:district;size:50" json:"district,omitempty"`
-	Upazila         *string    `gorm:"column:upazila;size:50" json:"upazila,omitempty"`
-	AddressLine     *string    `gorm:"column:address_line;size:500" json:"address_line,omitempty"`
-	ProfilePhotoURL *string    `gorm:"column:profile_photo_url;size:500" json:"profile_photo_url,omitempty"`
-	CreatedAt       time.Time  `gorm:"column:created_at;autoCreateTime" json:"created_at"`
-	UpdatedAt       time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
+	ProfileID            uuid.UUID  `gorm:"type:uniqueidentifier;column:profile_id;primaryKey" json:"profile_id"`
+	UserID               uuid.UUID  `gorm:"type:uniqueidentifier;column:user_id;not null;uniqueIndex" json:"user_id"`
+	BloodType            *string    `gorm:"column:blood_type;size:10" json:"blood_type,omitempty"`
+	HeightCm             *float64   `gorm:"column:height_cm" json:"height_cm,omitempty"`
+	WeightKg             *float64   `gorm:"column:weight_kg" json:"weight_kg,omitempty"`
+	Address              *string    `gorm:"column:address" json:"address,omitempty"`
+	Division             *string    `gorm:"column:division;size:200" json:"division,omitempty"`
+	District             *string    `gorm:"column:district;size:200" json:"district,omitempty"`
+	Upazila              *string    `gorm:"column:upazila;size:200" json:"upazila,omitempty"`
+	EmergencyContactName *string    `gorm:"column:emergency_contact_name;size:400" json:"emergency_contact_name,omitempty"`
+	EmergencyContactPhone *string   `gorm:"column:emergency_contact_phone;size:20" json:"emergency_contact_phone,omitempty"`
+	InsuranceID          *string    `gorm:"column:insurance_id;size:100" json:"insurance_id,omitempty"`
+	Occupation           *string    `gorm:"column:occupation;size:400" json:"occupation,omitempty"`
+	CreatedAt            time.Time  `gorm:"column:created_at;autoCreateTime" json:"created_at"`
+	UpdatedAt            time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
 
-	// Associations
+	// Association
 	User User `gorm:"foreignKey:UserID;references:UserID" json:"-"`
 }
 
