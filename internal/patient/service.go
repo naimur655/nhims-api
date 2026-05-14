@@ -81,3 +81,80 @@ func (s *Service) GetProfile(nhiID string) (*PatientProfileResponse, error) {
 
 	return res, nil
 }
+
+// UpdateProfile upserts patient_profiles and optionally updates email on users.
+func (s *Service) UpdateProfile(nhiID string, req UpdateProfileRequest) error {
+	sqlDB, _ := s.db.DB()
+
+	// 1. Optionally update email on users table
+	if req.Email != nil {
+		_, err := sqlDB.Exec(
+			"UPDATE users SET email = @p1, updated_at = GETDATE() WHERE nhi_id = @p2",
+			*req.Email, nhiID,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	// 2. Check if a patient_profile row already exists
+	var count int
+	row := sqlDB.QueryRow(
+		"SELECT COUNT(1) FROM patient_profiles WHERE user_id = (SELECT user_id FROM users WHERE nhi_id = @p1)",
+		nhiID,
+	)
+	if err := row.Scan(&count); err != nil {
+		return err
+	}
+
+	if count == 0 {
+		// INSERT — create a new profile row
+		_, err := sqlDB.Exec(`
+			INSERT INTO patient_profiles (
+				user_id,
+				blood_type, height_cm, weight_kg, address,
+				division, district, upazila,
+				emergency_contact_name, emergency_contact_phone,
+				insurance_id, occupation,
+				created_at, updated_at
+			) VALUES (
+				(SELECT user_id FROM users WHERE nhi_id = @p1),
+				@p2, @p3, @p4, @p5,
+				@p6, @p7, @p8,
+				@p9, @p10,
+				@p11, @p12,
+				GETDATE(), GETDATE()
+			)`,
+			nhiID,
+			req.BloodType, req.HeightCm, req.WeightKg, req.Address,
+			req.Division, req.District, req.Upazila,
+			req.EmergencyContactName, req.EmergencyContactPhone,
+			req.InsuranceID, req.Occupation,
+		)
+		return err
+	}
+
+	// UPDATE — only touch non-nil fields
+	_, err := sqlDB.Exec(`
+		UPDATE patient_profiles SET
+			blood_type                = COALESCE(@p2, blood_type),
+			height_cm                 = COALESCE(@p3, height_cm),
+			weight_kg                 = COALESCE(@p4, weight_kg),
+			address                   = COALESCE(@p5, address),
+			division                  = COALESCE(@p6, division),
+			district                  = COALESCE(@p7, district),
+			upazila                   = COALESCE(@p8, upazila),
+			emergency_contact_name    = COALESCE(@p9,  emergency_contact_name),
+			emergency_contact_phone   = COALESCE(@p10, emergency_contact_phone),
+			insurance_id              = COALESCE(@p11, insurance_id),
+			occupation                = COALESCE(@p12, occupation),
+			updated_at                = GETDATE()
+		WHERE user_id = (SELECT user_id FROM users WHERE nhi_id = @p1)`,
+		nhiID,
+		req.BloodType, req.HeightCm, req.WeightKg, req.Address,
+		req.Division, req.District, req.Upazila,
+		req.EmergencyContactName, req.EmergencyContactPhone,
+		req.InsuranceID, req.Occupation,
+	)
+	return err
+}
