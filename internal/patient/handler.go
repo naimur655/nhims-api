@@ -1,6 +1,8 @@
 package patient
 
 import (
+	"strconv"
+
 	"nhims/internal/middleware"
 	"nhims/pkg/response"
 
@@ -25,6 +27,8 @@ func RegisterRoutes(api fiber.Router, db *gorm.DB) {
 	patient.Get("/profile", h.GetProfile)
 	// PAT-03
 	patient.Put("/profile", h.UpdateProfile)
+	// PAT-04
+	patient.Get("/medical-history", h.GetMedicalHistory)
 }
 
 // GET /api/v1/patient/profile
@@ -64,4 +68,21 @@ func (h *Handler) UpdateProfile(c *fiber.Ctx) error {
 		return response.InternalError(c, err)
 	}
 	return response.Success(c, profile)
+}
+
+// GET /api/v1/patient/medical-history?page=1&limit=10
+func (h *Handler) GetMedicalHistory(c *fiber.Ctx) error {
+	nhiID, ok := c.Locals("nhi_id").(string)
+	if !ok || nhiID == "" {
+		return response.Unauthorized(c)
+	}
+
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+
+	result, err := h.svc.GetMedicalHistory(nhiID, page, limit)
+	if err != nil {
+		return response.InternalError(c, err)
+	}
+	return response.Success(c, result)
 }

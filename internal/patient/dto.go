@@ -39,3 +39,28 @@ type UpdateProfileRequest struct {
 	InsuranceID           *string  `json:"insurance_id"`
 	Occupation            *string  `json:"occupation"`
 }
+
+// MedicalHistoryItem — single record in paginated history
+type MedicalHistoryItem struct {
+	HistoryID        string  `json:"history_id"`
+	VisitDate        string  `json:"visit_date"`
+	VisitType        string  `json:"visit_type"`
+	ChiefComplaint   *string `json:"chief_complaint,omitempty"`
+	DiagnosisICD10   *string `json:"diagnosis_icd10,omitempty"`
+	DiagnosisDesc    *string `json:"diagnosis_desc,omitempty"`
+	TreatmentPlan    *string `json:"treatment_plan,omitempty"`
+	SurgeryPerformed bool    `json:"surgery_performed"`
+	SurgeryDetails   *string `json:"surgery_details,omitempty"`
+	DischargeSummary *string `json:"discharge_summary,omitempty"`
+	FollowUpDate     *string `json:"follow_up_date,omitempty"`
+	CreatedAt        string  `json:"created_at"`
+}
+
+// PaginatedHistoryResponse — returned for GET /patient/medical-history
+type PaginatedHistoryResponse struct {
+	Data       []MedicalHistoryItem `json:"data"`
+	Page       int                  `json:"page"`
+	Limit      int                  `json:"limit"`
+	TotalCount int                  `json:"total_count"`
+	TotalPages int                  `json:"total_pages"`
+}
